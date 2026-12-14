@@ -413,10 +413,14 @@
     <span class="modal-close" id="pinClose">×</span>
     <h3>Acceso administrador</h3>
     <div class="field">
-      <label>PIN</label>
-      <input type="password" id="pinInput" maxlength="6" inputmode="numeric" placeholder="••••">
+      <label>Correo del administrador</label>
+      <input type="email" id="adminEmail" autocomplete="username" placeholder="admin@ejemplo.com" required>
     </div>
-    <div class="error-msg" id="pinError">PIN incorrecto.</div>
+    <div class="field">
+      <label>Contraseña</label>
+      <input type="password" id="adminPassword" autocomplete="current-password" placeholder="Tu contraseña" required>
+    </div>
+    <div class="error-msg" id="pinError">No se pudo iniciar sesión.</div>
     <div class="modal-actions">
       <button class="btn btn-primary" id="pinSubmit">Entrar</button>
     </div>
@@ -487,11 +491,10 @@
 <script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script>
 // ---------- Config Supabase (proyecto compartido) ----------
-const SUPABASE_URL = "https://flkjwpcypihdkiyblucs.supabase.co";
-const SUPABASE_KEY = "sb_publishable_u7n8Y8_cjU78pgqlSVkG6w_FO2K99Q2";
+// Mismo proyecto Supabase que PIEZAS-3D
+const SUPABASE_URL = "https://zzkrpmgzwodpgbevpsas.supabase.co";
+const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp6a3JwbWd6d29kcGdiZXZwc2FzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY5MjY1NjksImV4cCI6MjExMjUwMjU2OX0.EIdDMapxLFKdXCR65VuQmuAYDPdjqqnXEsaRPEEoC-M";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-
-const ADMIN_PIN = "7415";
 
 let CONFIG = {
   nombre_tienda: "Mi Tienda",
@@ -602,18 +605,30 @@ document.getElementById('pinClose').addEventListener('click', ()=> pinModal.clas
 document.getElementById('adminClose').addEventListener('click', ()=> adminModal.classList.remove('open'));
 
 document.getElementById('pinSubmit').addEventListener('click', checkPin);
-document.getElementById('pinInput').addEventListener('keydown', e=>{ if(e.key === 'Enter') checkPin(); });
+document.getElementById('adminPassword').addEventListener('keydown', e=>{ if(e.key === 'Enter') checkPin(); });
+document.getElementById('adminEmail').addEventListener('keydown', e=>{ if(e.key === 'Enter') checkPin(); });
 
-function checkPin(){
-  const val = document.getElementById('pinInput').value.trim();
+async function checkPin(){
+  const email = document.getElementById('adminEmail').value.trim();
+  const password = document.getElementById('adminPassword').value;
   const err = document.getElementById('pinError');
-  if(val === ADMIN_PIN){
+  err.textContent = 'Verificando acceso…';
+  err.classList.add('show');
+  try{
+    const {data, error} = await sb.auth.signInWithPassword({email, password});
+    if(error) throw error;
+    if(data.user?.app_metadata?.role !== 'admin'){
+      await sb.auth.signOut();
+      throw new Error('Esta cuenta no tiene permisos de administrador.');
+    }
     isAdmin = true;
     err.classList.remove('show');
-    document.getElementById('pinInput').value = "";
+    document.getElementById('adminPassword').value = '';
     pinModal.classList.remove('open');
     openAdmin();
-  }else{
+  }catch(e){
+    isAdmin = false;
+    err.textContent = e.message || 'Correo o contraseña incorrectos.';
     err.classList.add('show');
   }
 }
@@ -772,6 +787,10 @@ document.getElementById('cfgGuardar').addEventListener('click', async ()=>{
 
 // ---------- Init ----------
 (async function init(){
+  try{
+    const {data} = await sb.auth.getSession();
+    isAdmin = data.session?.user?.app_metadata?.role === 'admin';
+  }catch(e){ console.warn('No se pudo recuperar la sesión administrativa',e); }
   await cargarConfig();
   await cargarProductos();
 })();
