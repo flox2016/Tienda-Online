@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<base href="/Tienda-Online/">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Abriendo producto…</title>
+<style>body{font-family:Arial,sans-serif;background:#f7f3ec;color:#22362b;display:grid;place-items:center;min-height:100vh;text-align:center}main{padding:24px}p{color:#777}</style>
+</head>
+<body>
+<main><h2>Abriendo producto…</h2><p>Estamos preparando el enlace compartido.</p></main>
+<script>
+(function(){
+  var base='/Tienda-Online/';
+  var slug=location.pathname.startsWith(base)?location.pathname.slice(base.length).split('/').filter(Boolean).pop():'';
+  try{slug=decodeURIComponent(slug)}catch(e){}
+  if(!slug || slug==='index.html'){location.replace(base);return;}
+  location.replace(base+'?producto='+encodeURIComponent(slug));
+})();
+</script>
+</body>
+</html>
