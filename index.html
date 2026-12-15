@@ -216,7 +216,7 @@
     font-size:12px;
     color:#A69C82;
   }
-  footer .admin-link{
+  .share-store{align-self:flex-start;margin-top:12px;padding:9px 14px;border:1px solid rgba(255,255,255,.35);border-radius:7px;background:transparent;color:var(--cream);font-weight:600;cursor:pointer;}\n  .share-store:hover{background:rgba(255,255,255,.12);}\n  footer .admin-link{
     text-decoration:underline;
     cursor:pointer;
     color:#A69C82;
@@ -397,6 +397,7 @@
   <div class="header-inner">
     <div class="store-name" id="storeName">Mi Tienda</div>
     <div class="store-tagline" id="storeTagline">Productos con onda, directo por WhatsApp</div>
+    <button class="share-store" id="shareStore" type="button">Compartir tienda ↗</button>
   </div>
 </header>
 
@@ -663,6 +664,11 @@ document.getElementById('fabWhatsapp').addEventListener('click', ()=>{
 const pinModal = document.getElementById('pinModal');
 const adminModal = document.getElementById('adminModal');
 
+document.getElementById('shareStore').addEventListener('click', async ()=>{
+  const url=new URL('./',location.href).href;
+  try{await navigator.clipboard.writeText(url);document.getElementById('shareStore').textContent='¡Enlace copiado!';}
+  catch{prompt('Copiá el enlace de la tienda',url);}
+});
 document.getElementById('adminLink').addEventListener('click', ()=>{
   if(isAdmin){ openAdmin(); } else { pinModal.classList.add('open'); document.getElementById('adminPassword').focus(); }
 });
