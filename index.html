@@ -553,7 +553,7 @@ async function adminCall(action, extra = {}) {
 }
 
 // ---------- Utilidades ----------
-function slugify(value){return String(value||'producto').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')+'-'+Math.random().toString(36).slice(2,7);}
+function slugify(value){return String(value||'producto').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')+'-'+Math.random().toString(36).slice(2,7);}
 async function uploadFiles(fileList, folder){
   const files=Array.from(fileList||[]); const uploaded=[];
   for(const file of files){
