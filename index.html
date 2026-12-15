@@ -378,6 +378,17 @@
     margin-top:8px;
     display:none;
   }
+
+.product-view{position:relative;width:100%;height:360px;background:var(--cream);border-radius:10px;overflow:hidden;display:grid;place-items:center;touch-action:pan-y}
+.product-view>img{width:100%;height:100%;object-fit:contain;user-select:none}
+.product-tools,.gallery-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.product-tools button,.gallery-controls button{border:1px solid var(--line);border-radius:7px;padding:8px 12px;background:var(--cream);cursor:pointer}
+.gallery-controls{align-items:center;justify-content:center}
+.spin-hint,.panorama-wrap small{position:absolute;bottom:8px;left:0;right:0;text-align:center;background:#0009;color:white;padding:6px}
+.panorama-wrap{position:relative;width:100%;height:100%;overflow:hidden;cursor:grab;touch-action:pan-y}
+.panorama-wrap img{height:100%;width:auto;max-width:none;user-select:none}
+.stl-stage{width:100%;height:360px;min-height:280px}
+.stl-stage canvas{width:100%;height:100%;display:block}
 </style>
 </head>
 <body>
@@ -440,13 +451,36 @@
           <input type="text" id="prodNombre" placeholder="Ej: Remera estampada">
         </div>
         <div class="field">
+          <label>Descripción</label>
+          <textarea id="prodDescripcion" rows="2" placeholder="Contá cómo es el producto"></textarea>
+        </div>
+        <div class="field">
           <label>Precio (solo números)</label>
           <input type="text" id="prodPrecio" placeholder="Ej: 12000" inputmode="numeric">
         </div>
         <div class="field">
-          <label>Foto</label>
+          <label>Foto principal (normal)</label>
           <input type="file" id="prodFoto" accept="image/*">
           <img id="prodFotoPreview" class="img-preview">
+        </div>
+        <div class="field">
+          <label>Fotos adicionales</label>
+          <input type="file" id="prodGaleria" accept="image/*" multiple>
+          <small>Podés agregar varias fotos para mostrar una galería.</small>
+        </div>
+        <div class="field">
+          <label>Fotos para vista 360° (varios ángulos)</label>
+          <input type="file" id="prodFotos360" accept="image/*" multiple>
+          <small>Subí fotos consecutivas alrededor del producto. El visitante arrastra para girarlo.</small>
+        </div>
+        <div class="field">
+          <label>Foto panorámica 360° (opcional)</label>
+          <input type="file" id="prodPanorama" accept="image/*">
+        </div>
+        <div class="field">
+          <label>Modelo(s) STL</label>
+          <input type="file" id="prodSTL" accept=".stl,model/stl,application/sla" multiple>
+          <small>Los modelos se podrán girar y acercar en el visor 3D.</small>
         </div>
         <input type="hidden" id="prodEditId" value="">
         <div class="modal-actions">
@@ -484,6 +518,12 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="productModal">
+  <div class="modal" style="max-width:760px;">
+    <span class="modal-close" id="productClose">×</span>
+    <div id="productDetail"></div>
+  </div>
+</div>
 <script src="https://unpkg.com/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script>
 // ---------- Config Supabase (proyecto compartido) ----------
@@ -513,6 +553,22 @@ async function adminCall(action, extra = {}) {
 }
 
 // ---------- Utilidades ----------
+function slugify(value){return String(value||'producto').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')+'-'+Math.random().toString(36).slice(2,7);}
+async function uploadFiles(fileList, folder){
+  const files=Array.from(fileList||[]); const uploaded=[];
+  for(const file of files){
+    if(folder==='stl' && !file.name.toLowerCase().endsWith('.stl')) throw new Error('El modelo debe ser un archivo STL.');
+    if(file.size > 12*1024*1024) throw new Error(file.name+' supera el límite de 12 MB.');
+    const ext=(file.name.split('.').pop()||'bin').toLowerCase().replace(/[^a-z0-9]/g,'');
+    const path=folder+'/'+Date.now()+'-'+Math.random().toString(36).slice(2)+'.'+ext;
+    const signed=await adminCall('create_upload_url',{path});
+    const {error}=await sb.storage.from('massa-tienda').uploadToSignedUrl(signed.path,signed.token,file,{contentType:file.type||'application/octet-stream',upsert:false});
+    if(error) throw new Error('No se pudo subir '+file.name+': '+error.message);
+    const {data}=sb.storage.from('massa-tienda').getPublicUrl(signed.path);
+    uploaded.push({name:file.name,url:data.publicUrl,path:signed.path});
+  }
+  return uploaded;
+}
 function formatPrecio(p){
   const n = Number(p);
   if(isNaN(n)) return p;
@@ -576,6 +632,8 @@ function renderGrid(){
   PRODUCTOS.forEach(p=>{
     const card = document.createElement('div');
     card.className = 'card';
+    card.style.cursor = "pointer";
+    card.addEventListener("click", ()=>openProduct(p));
     const link = waLink(p.nombre, p.precio);
     card.innerHTML = `
       <div class="card-photo-wrap">
@@ -610,6 +668,7 @@ document.getElementById('adminLink').addEventListener('click', ()=>{
 });
 document.getElementById('pinClose').addEventListener('click', ()=> pinModal.classList.remove('open'));
 document.getElementById('adminClose').addEventListener('click', ()=> adminModal.classList.remove('open'));
+document.getElementById('productClose').addEventListener('click', ()=>{if(viewerCleanup){viewerCleanup();viewerCleanup=null;}document.getElementById('productModal').classList.remove('open');});
 
 document.getElementById('pinSubmit').addEventListener('click', checkPin);
 document.getElementById('adminPassword').addEventListener('keydown', e=>{ if(e.key === 'Enter') checkPin(); });
@@ -651,6 +710,8 @@ document.querySelectorAll('.tab-btn').forEach(btn=>{
 
 // ---------- Foto a base64 ----------
 let fotoBase64 = null;
+let editingProduct = null;
+let viewerCleanup = null;
 document.getElementById('prodFoto').addEventListener('change', (e)=>{
   const file = e.target.files[0];
   if(!file) return;
@@ -678,8 +739,20 @@ document.getElementById('prodGuardar').addEventListener('click', async ()=>{
     return;
   }
 
-  const payload = { nombre, precio: Number(precio) };
-  if(fotoBase64) payload.imagen = fotoBase64;
+  const payload = { nombre, descripcion: document.getElementById('prodDescripcion').value.trim(), precio: Number(precio), slug: editingProduct?.slug || slugify(nombre) };
+  try {
+    const gallery = await uploadFiles(document.getElementById('prodGaleria').files, 'galeria');
+    const frames = await uploadFiles(document.getElementById('prodFotos360').files, '360');
+    const stls = await uploadFiles(document.getElementById('prodSTL').files, 'stl');
+    const panoFiles = await uploadFiles(document.getElementById('prodPanorama').files, 'panorama');
+    payload.imagenes = [...(editingProduct?.imagenes || []), ...gallery];
+    payload.fotos_360 = [...(editingProduct?.fotos_360 || []), ...frames];
+    payload.modelos_stl = [...(editingProduct?.modelos_stl || []), ...stls];
+    payload.panorama_360_url = panoFiles[0]?.url || editingProduct?.panorama_360_url || null;
+    if(fotoBase64) payload.imagen = fotoBase64;
+    else if(editingProduct?.imagen) payload.imagen = editingProduct.imagen;
+    if(!payload.imagen && gallery.length) payload.imagen = gallery[0].url;
+  } catch(uploadError) { throw uploadError; }
 
   try{
     if(editId){
@@ -701,10 +774,15 @@ document.getElementById('prodCancelEdit').addEventListener('click', resetProduct
 
 function resetProductForm(){
   document.getElementById('prodNombre').value = "";
+  document.getElementById('prodDescripcion').value = "";
   document.getElementById('prodPrecio').value = "";
+  ['prodGaleria','prodFotos360','prodPanorama','prodSTL'].forEach(id=>document.getElementById(id).value='');
+  editingProduct = null;
   document.getElementById('prodEditId').value = "";
   document.getElementById('prodFoto').value = "";
   document.getElementById('prodFotoPreview').style.display = 'none';
+  document.getElementById('prodFotoPreview').src = '';
+  document.getElementById('prodFoto').value = '';
   document.getElementById('prodGuardar').textContent = 'Agregar producto';
   document.getElementById('prodCancelEdit').style.display = 'none';
   fotoBase64 = null;
@@ -737,6 +815,8 @@ function renderAdminList(){
       document.getElementById('prodNombre').value = p.nombre;
       document.getElementById('prodPrecio').value = p.precio;
       document.getElementById('prodEditId').value = p.id;
+      editingProduct = p;
+      document.getElementById('prodDescripcion').value = p.descripcion || '';
       if(p.imagen){
         document.getElementById('prodFotoPreview').src = p.imagen;
         document.getElementById('prodFotoPreview').style.display = 'block';
@@ -779,6 +859,77 @@ document.getElementById('cfgGuardar').addEventListener('click', async ()=>{
     err.classList.add('show');
   }
 });
+
+function openProduct(p){
+  const host=document.getElementById('productDetail');
+  const images=[p.imagen,...(p.imagenes||[]).map(x=>x.url||x)].filter(Boolean);
+  const frames=(p.fotos_360||[]).map(x=>x.url||x);
+  const stls=p.modelos_stl||[];
+  host.innerHTML=`<h2 style="font-family:'Fraunces',serif;color:var(--green);margin:8px 0 10px">${escapeHTML(p.nombre)}</h2>
+  <div class="product-view" id="productView">${p.imagen?'<img id="mainProductImage" src="'+p.imagen+'" alt="">':'<div class="no-photo">Sin foto</div>'}</div>
+  <div class="product-tools">
+  ${images.length>1?'<button type="button" id="galleryBtn">Ver galería ('+images.length+')</button>':''}
+  ${frames.length>1?'<button type="button" id="spinBtn">Vista 360° ('+frames.length+' fotos)</button>':''}
+  ${p.panorama_360_url?'<button type="button" id="panoBtn">Panorámica 360°</button>':''}
+  ${stls.length?'<button type="button" id="stlBtn">Ver modelo STL ('+stls.length+')</button>':''}
+  </div>
+  <p style="margin:12px 0;white-space:pre-wrap">${escapeHTML(p.descripcion||'')}</p>
+  <h3 style="color:var(--green);margin-bottom:14px">$ ${formatPrecio(p.precio)}</h3>
+  <button class="btn btn-primary" id="shareProduct">Compartir producto ↗</button>
+  ${CONFIG.whatsapp?'<a class="btn btn-secondary" style="display:block;text-align:center;margin-top:8px" target="_blank" rel="noopener" href="'+waLink(p.nombre,p.precio)+'">Consultar por WhatsApp</a>':''}`;
+  document.getElementById('productModal').classList.add('open');
+  const view=document.getElementById('productView');
+  if(images.length>1)document.getElementById('galleryBtn').onclick=()=>showImageGallery(view,images);
+  if(frames.length>1)document.getElementById('spinBtn').onclick=()=>show360(view,frames);
+  if(p.panorama_360_url)document.getElementById('panoBtn').onclick=()=>showPanorama(view,p.panorama_360_url);
+  if(stls.length)document.getElementById('stlBtn').onclick=()=>showSTLProduct(view,stls[0].url||stls[0]);
+  document.getElementById('shareProduct').onclick=async()=>{
+    const url=new URL(encodeURIComponent(p.slug),location.origin+location.pathname.replace(/[^/]*$/,'')).href;
+    try{await navigator.clipboard.writeText(url);document.getElementById('shareProduct').textContent='¡Enlace copiado!';}
+    catch{prompt('Copiá el enlace del producto',url);}
+  };
+}
+function escapeHTML(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function showImageGallery(host,images){let i=0;host.innerHTML='<img id="galleryImage" src="'+images[0]+'" alt=""><div class="gallery-controls"><button id="galleryPrev">‹</button><span id="galleryCount">1 / '+images.length+'</span><button id="galleryNext">›</button></div>';const draw=()=>{host.querySelector('#galleryImage').src=images[i];host.querySelector('#galleryCount').textContent=(i+1)+' / '+images.length};host.querySelector('#galleryPrev').onclick=()=>{i=(i+images.length-1)%images.length;draw()};host.querySelector('#galleryNext').onclick=()=>{i=(i+1)%images.length;draw()};}
+function show360(host,frames){let i=0,startX=0;host.innerHTML='<img id="spinImage" src="'+frames[0]+'" alt="Vista 360°" draggable="false"><small class="spin-hint">Arrastrá a los costados para girar</small>';const img=host.querySelector('#spinImage');host.onpointerdown=e=>{startX=e.clientX;host.setPointerCapture(e.pointerId)};host.onpointermove=e=>{if(!host.hasPointerCapture(e.pointerId))return;const delta=e.clientX-startX;if(Math.abs(delta)>7){i=(i+(delta<0?1:-1)+frames.length)%frames.length;img.src=frames[i];startX=e.clientX}};host.onpointerup=host.onpointercancel=()=>{};}
+function showPanorama(host,url){host.innerHTML='<div class="panorama-wrap"><img src="'+url+'" alt="Panorámica 360°" draggable="false"><small>Arrastrá para recorrer la panorámica</small></div>';const wrap=host.querySelector('.panorama-wrap'),img=wrap.querySelector('img');let x=0,last=0;wrap.onpointerdown=e=>{last=e.clientX;wrap.setPointerCapture(e.pointerId)};wrap.onpointermove=e=>{if(!wrap.hasPointerCapture(e.pointerId))return;x+=e.clientX-last;last=e.clientX;img.style.transform='translateX('+x+'px)'};}
+async function showSTLProduct(host,url){
+  host.innerHTML='<div class="stl-stage" id="stlStage">Cargando visor 3D…</div>';
+  const stage=host.querySelector('#stlStage');
+  try{
+    const THREE=await import('https://esm.sh/three@0.160.0');
+    const {STLLoader}=await import('https://esm.sh/three@0.160.0/examples/jsm/loaders/STLLoader.js');
+    const {OrbitControls}=await import('https://esm.sh/three@0.160.0/examples/jsm/controls/OrbitControls.js');
+    const response=await fetch(url);if(!response.ok)throw new Error('No se pudo cargar el STL.');
+    const geometry=new STLLoader().parse(await response.arrayBuffer());geometry.computeVertexNormals();geometry.computeBoundingSphere();geometry.center();
+    const scene=new THREE.Scene();scene.background=new THREE.Color(0xf7f3ec);
+    const camera=new THREE.PerspectiveCamera(45,1,.01,100000);
+    const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));stage.innerHTML='';stage.append(renderer.domElement);
+    scene.add(new THREE.HemisphereLight(0xffffff,0x555555,2));const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(2,3,4);scene.add(light);
+    const material=new THREE.MeshStandardMaterial({color:0x879b8b,metalness:.15,roughness:.55});scene.add(new THREE.Mesh(geometry,material));
+    const radius=Math.max(geometry.boundingSphere?.radius||1,.01);camera.position.set(radius*2.8,radius*2.2,radius*3.8);
+    const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;
+    const resize=()=>{const w=Math.max(stage.clientWidth,1),h=Math.max(stage.clientHeight,1);camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setSize(w,h)};resize();
+    let frame;const animate=()=>{frame=requestAnimationFrame(animate);controls.update();renderer.render(scene,camera)};animate();
+    viewerCleanup=()=>{cancelAnimationFrame(frame);controls.dispose();geometry.dispose();material.dispose();renderer.dispose()};
+    if(typeof ResizeObserver!=='undefined'){const ro=new ResizeObserver(resize);ro.observe(stage);const old=viewerCleanup;viewerCleanup=()=>{ro.disconnect();old()}}
+  }catch(e){stage.textContent='No se pudo abrir el STL: '+e.message;console.error(e)}
+}
+
+// Enlaces compartidos: /Tienda-Online/slug-producto
+const basePath=new URL('./',location.href).pathname;
+const currentRelative=location.pathname.startsWith(basePath)?location.pathname.slice(basePath.length):'';
+const pathSlug=currentRelative.split('/').filter(Boolean).pop();
+const querySlug=new URLSearchParams(location.search).get('producto');
+const sharedSlug=querySlug||pathSlug;
+if(sharedSlug && sharedSlug!=='index.html'){
+  cargarProductoCompartido(sharedSlug);
+}
+async function cargarProductoCompartido(slug){
+  const {data,error}=await sb.from('massa_productos').select('*').eq('slug',decodeURIComponent(slug)).maybeSingle();
+  if(error||!data){console.warn('Producto compartido no encontrado',error);return;}
+  openProduct(data);
+}
 
 // ---------- Init ----------
 (async function init(){
