@@ -741,6 +741,7 @@ document.getElementById('prodGuardar').addEventListener('click', async ()=>{
 
   const payload = { nombre, descripcion: document.getElementById('prodDescripcion').value.trim(), precio: Number(precio), slug: editingProduct?.slug || slugify(nombre) };
   try {
+    const mainFiles = await uploadFiles(document.getElementById('prodFoto').files, 'principal');
     const gallery = await uploadFiles(document.getElementById('prodGaleria').files, 'galeria');
     const frames = await uploadFiles(document.getElementById('prodFotos360').files, '360');
     const stls = await uploadFiles(document.getElementById('prodSTL').files, 'stl');
@@ -749,7 +750,7 @@ document.getElementById('prodGuardar').addEventListener('click', async ()=>{
     payload.fotos_360 = [...(editingProduct?.fotos_360 || []), ...frames];
     payload.modelos_stl = [...(editingProduct?.modelos_stl || []), ...stls];
     payload.panorama_360_url = panoFiles[0]?.url || editingProduct?.panorama_360_url || null;
-    if(fotoBase64) payload.imagen = fotoBase64;
+    if(mainFiles[0]) payload.imagen = mainFiles[0].url;
     else if(editingProduct?.imagen) payload.imagen = editingProduct.imagen;
     if(!payload.imagen && gallery.length) payload.imagen = gallery[0].url;
   } catch(uploadError) { throw uploadError; }
