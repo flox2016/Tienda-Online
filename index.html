@@ -633,7 +633,7 @@ function renderGrid(){
     const card = document.createElement('div');
     card.className = 'card';
     card.style.cursor = "pointer";
-    card.addEventListener("click", ()=>openProduct(p));
+    card.addEventListener("click", (ev)=>{if(!ev.target.closest("a,button"))openProduct(p)});
     const link = waLink(p.nombre, p.precio);
     card.innerHTML = `
       <div class="card-photo-wrap">
@@ -753,7 +753,12 @@ document.getElementById('prodGuardar').addEventListener('click', async ()=>{
     if(mainFiles[0]) payload.imagen = mainFiles[0].url;
     else if(editingProduct?.imagen) payload.imagen = editingProduct.imagen;
     if(!payload.imagen && gallery.length) payload.imagen = gallery[0].url;
-  } catch(uploadError) { throw uploadError; }
+  } catch(uploadError) {
+    console.error(uploadError);
+    err.textContent = uploadError.message || 'No se pudieron subir los archivos.';
+    err.classList.add('show');
+    return;
+  }
 
   try{
     if(editId){
@@ -927,6 +932,7 @@ if(sharedSlug && sharedSlug!=='index.html'){
   cargarProductoCompartido(sharedSlug);
 }
 async function cargarProductoCompartido(slug){
+  await cargarConfig();
   const {data,error}=await sb.from('massa_productos').select('*').eq('slug',decodeURIComponent(slug)).maybeSingle();
   if(error||!data){console.warn('Producto compartido no encontrado',error);return;}
   openProduct(data);
