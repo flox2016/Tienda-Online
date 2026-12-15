@@ -30,7 +30,7 @@ Deno.serve(async (req) => {
 
       case "create_upload_url": {
         const requested = String(body.path || "");
-        if (!requested || requested.includes("..") || requested.startsWith("/") || !/^[a-zA-Z0-9/_-]+\\.[a-zA-Z0-9]+$/.test(requested)) {
+        if (!requested || requested.includes("..") || requested.startsWith("/") || !/^[a-zA-Z0-9/_-]+\.[a-zA-Z0-9]+$/.test(requested)) {
           return json({ error: "Ruta de archivo inválida." }, 400);
         }
         const { data, error } = await db.storage.from("massa-tienda").createSignedUploadUrl(requested);
