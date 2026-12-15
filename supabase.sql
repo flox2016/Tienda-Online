@@ -78,16 +78,11 @@ CREATE INDEX IF NOT EXISTS massa_productos_created_at_idx
 ON public.massa_productos (created_at);
 
 -- =========================================================
--- PASOS PARA HABILITAR TU CUENTA ADMIN:
--- 1. Supabase > Authentication > Users > Add user.
---    Creá el usuario con tu correo y contraseña.
--- 2. Reemplazá el correo de abajo y ejecutá esta consulta:
---
--- UPDATE auth.users
--- SET raw_app_meta_data =
---   COALESCE(raw_app_meta_data, '{}'::jsonb) || '{"role":"admin"}'::jsonb
--- WHERE email = 'TU_CORREO_ADMIN';
---
--- Ejecutá el UPDATE por separado después de crear el usuario.
--- No uses user_metadata para el rol: el usuario podría modificarlo.
+-- ACCESO ADMINISTRADOR (igual que PIEZAS-3D):
+-- La contraseña NO se guarda en estas tablas ni en index.html.
+-- 1. Desplegá la función Supabase Edge Function "massa-admin".
+-- 2. En Supabase > Edge Functions > Secrets, creá:
+--    PASWORD_TIENDA_ONLINE = 123456789
+-- 3. La función usa SUPABASE_SERVICE_ROLE_KEY del entorno de Supabase.
+--    Nunca publiques esa clave en el frontend.
 -- =========================================================
