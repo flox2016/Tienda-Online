@@ -28,6 +28,16 @@ Deno.serve(async (req) => {
       case "check":
         return json({ ok: true });
 
+      case "create_upload_url": {
+        const requested = String(body.path || "");
+        if (!requested || requested.includes("..") || requested.startsWith("/") || !/^[a-zA-Z0-9/_-]+\\.[a-zA-Z0-9]+$/.test(requested)) {
+          return json({ error: "Ruta de archivo inválida." }, 400);
+        }
+        const { data, error } = await db.storage.from("massa-tienda").createSignedUploadUrl(requested);
+        if (error) throw error;
+        return json({ path: data.path, token: data.token });
+      }
+
       case "list": {
         const { data, error } = await db.from("massa_productos").select("*").order("created_at", { ascending: true });
         if (error) throw error;
@@ -39,7 +49,18 @@ Deno.serve(async (req) => {
         const nombre = String(producto.nombre || "").trim();
         const precio = Number(producto.precio);
         if (!nombre || !Number.isFinite(precio) || precio < 0) return json({ error: "Nombre o precio inválido." }, 400);
-        const payload = { nombre, precio, imagen: producto.imagen || null };
+        const payload = {
+          nombre,
+          descripcion: String(producto.descripcion || "").trim(),
+          precio,
+          imagen: producto.imagen || null,
+          slug: String(producto.slug || "").trim(),
+          imagenes: Array.isArray(producto.imagenes) ? producto.imagenes : [],
+          fotos_360: Array.isArray(producto.fotos_360) ? producto.fotos_360 : [],
+          panorama_360_url: producto.panorama_360_url || null,
+          modelos_stl: Array.isArray(producto.modelos_stl) ? producto.modelos_stl : []
+        };
+        if (!payload.slug) return json({ error: "Falta el enlace único del producto." }, 400);
         let result;
         if (body.id) {
           result = await db.from("massa_productos").update(payload).eq("id", body.id);
