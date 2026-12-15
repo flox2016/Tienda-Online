@@ -86,3 +86,42 @@ ON public.massa_productos (created_at);
 -- 3. La función usa SUPABASE_SERVICE_ROLE_KEY del entorno de Supabase.
 --    Nunca publiques esa clave en el frontend.
 -- =========================================================
+
+
+-- =========================================================
+-- MEDIOS MULTIMEDIA Y ENLACES COMPARTIBLES DE PRODUCTOS
+-- Ejecutar también en Supabase SQL Editor.
+-- =========================================================
+ALTER TABLE public.massa_productos
+  ADD COLUMN IF NOT EXISTS descripcion TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS slug TEXT,
+  ADD COLUMN IF NOT EXISTS imagenes JSONB NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS fotos_360 JSONB NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS panorama_360_url TEXT,
+  ADD COLUMN IF NOT EXISTS modelos_stl JSONB NOT NULL DEFAULT '[]'::jsonb;
+
+UPDATE public.massa_productos
+SET slug = 'producto-' || id::text
+WHERE slug IS NULL OR slug = '';
+
+CREATE UNIQUE INDEX IF NOT EXISTS massa_productos_slug_unique
+ON public.massa_productos (slug);
+
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'massa-tienda',
+  'massa-tienda',
+  true,
+  12582912,
+  ARRAY['image/jpeg','image/png','image/webp','image/gif','model/stl','application/sla','application/octet-stream']
+)
+ON CONFLICT (id) DO UPDATE SET
+  public = true,
+  file_size_limit = 12582912,
+  allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+DROP POLICY IF EXISTS "massa_tienda_public_read" ON storage.objects;
+CREATE POLICY "massa_tienda_public_read"
+ON storage.objects FOR SELECT
+TO anon, authenticated
+USING (bucket_id = 'massa-tienda');
